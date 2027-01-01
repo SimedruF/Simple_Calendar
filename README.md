@@ -14,7 +14,7 @@ A customizable calendar generator for creating PDF calendars with full control o
 - **iCalendar files**: export holidays and birthdays, import birthdays
 - **Custom fonts, sizes and colors**
 - **Transparent desktop calendar** that can be moved, marked and configured
-- **Other desktop calendars**: a plain window, or Conky
+- **Simple desktop window** with the next six months
 - **Settings are remembered** between sessions
 
 ## Installation
@@ -25,7 +25,7 @@ source .venv/bin/activate  # On Windows: .venv\Scripts\activate.bat
 pip install -r requirements.txt
 ```
 
-The preview and the desktop calendars also need Poppler: `sudo apt install poppler-utils` on Debian and Ubuntu, `brew install poppler` on macOS. On Windows, run `winget install oschwartz10612.Poppler`, which the application finds by itself, or download it and add its `bin` folder to `PATH`.
+The preview and the simple desktop window also need Poppler: `sudo apt install poppler-utils` on Debian and Ubuntu, `brew install poppler` on macOS. On Windows, run `winget install oschwartz10612.Poppler`, which the application finds by itself, or download it and add its `bin` folder to `PATH`.
 
 ## Usage
 
@@ -61,12 +61,9 @@ Run `./run_overlay_calendar.sh`, or double-click `run_overlay_calendar.bat` on W
 
 Holidays and birthdays come from the application. The look and the marked days are saved in `overlay.json`, next to `settings.json`.
 
-### Other desktop calendars
+### Simple desktop window
 
-- `./run_desktop_calendar.sh` opens a window with the next six months.
-- `./setup_conky_calendar.sh` puts the calendar on the desktop background, using Conky (Linux). Run it again after moving the project.
-
-Both use the language, holidays and birthdays saved by the application.
+Run `./run_desktop_calendar.sh` for a window with the next six months. It highlights today, updates by itself, and uses the language, holidays and birthdays saved by the application.
 
 ## Customization
 
@@ -83,7 +80,7 @@ To use the holidays of another country, edit `FIXED_HOLIDAYS` and `EASTER_HOLIDA
 | `calendar_ics.py` | iCalendar import and export |
 | `calendar_gui.py`, `gen_calendar.py` | Application window and command line |
 | `overlay_calendar.py`, `overlay_settings.py` | Transparent desktop calendar |
-| `desktop_calendar.py`, `generate_conky_calendar.py` | Desktop calendars |
+| `desktop_calendar.py` | Simple desktop window |
 
 Run the tests with `python -m unittest discover tests`.
 

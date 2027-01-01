@@ -4,4 +4,3 @@ __pycache__/
 # Generated calendars
 /*.pdf
 /*.ics
-/conky_calendar.png
