@@ -180,7 +180,9 @@ def _legend_lines(settings, year, months, font, size, width):
 
 
 def _draw_card(c, settings, year, month, x, y):
-    """Draws two months, their birthday legend and the cutting border; (x, y) is the corner."""
+    """Draws two months and their birthday legend; (x, y) is the corner."""
+    _fill(c, settings.bg_color)
+    c.rect(x, y, CARD_WIDTH, CARD_HEIGHT, fill=1, stroke=0)
     draw_calendar(c, settings, year, month, x + 2 * cm, y - 0.7 * cm + 5.7 * cm)
     draw_calendar(c, settings, year, month + 1, x + 2 * cm, y - 0.7 * cm)
     _, small_font = _fonts(settings)
@@ -191,7 +193,6 @@ def _draw_card(c, settings, year, month, x, y):
     _fill(c, settings.normal_text_color)
     for index, line in enumerate(lines):
         draw_text(c, x + 0.4 * cm, y + 0.85 * cm - index * 0.32 * cm, line, small_font, size)
-    draw_cutting_border(c, x, y, CARD_WIDTH, CARD_HEIGHT)
 
 
 def create_office_pdf(filename, settings):
@@ -213,6 +214,9 @@ def create_office_pdf(filename, settings):
     for page in pages:
         for month, (x, y) in zip(page, slots):
             _draw_card(c, settings, settings.year, month, x, y)
+        # After all the cards, whose backgrounds would cover part of the lines
+        for _, (x, y) in zip(page, slots):
+            draw_cutting_border(c, x, y, CARD_WIDTH, CARD_HEIGHT)
         c.showPage()
     c.save()
 
@@ -222,6 +226,8 @@ def create_full_year_pdf(filename, settings):
     c = canvas.Canvas(str(filename), pagesize=landscape(A4))
     width, height = landscape(A4)
     font, small_font = _fonts(settings)
+    _fill(c, settings.bg_color)
+    c.rect(0, 0, width, height, fill=1, stroke=0)
 
     # The birthday legend goes at the bottom; the months shrink to make room for it
     size, line_height, bottom = 8, 0.4 * cm, 0.6 * cm

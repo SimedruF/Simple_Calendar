@@ -17,6 +17,34 @@ A customizable calendar generator for creating PDF calendars with full control o
 - **Simple desktop window** with the next six months
 - **Settings are remembered** between sessions
 
+## Screenshots
+
+### Transparent desktop calendar
+
+| Default look, in Romanian | Two columns on a dark background, with moon phases and the current month second |
+|---|---|
+| ![Four months in one column over a picture](docs/images/overlay_default.jpg) | ![Four months in two columns on a dark, half-transparent background](docs/images/overlay_background.jpg) |
+
+Three columns with dark text on a light background:
+
+![Three months side by side on a light background](docs/images/overlay_light.jpg)
+
+Settings:
+
+![The three tabs of the settings window](docs/images/overlay_settings.png)
+
+### PDF calendars
+
+| 12 months per page | The same page with other colors and font, in Romanian |
+|---|---|
+| ![A year on one page](docs/images/pdf_full.png) | ![A year on one page with a cream background](docs/images/pdf_full_custom_colors.png) |
+
+| 1 month per page, with photo and notes | Office cards, 8 months per page |
+|---|---|
+| ![January with a photo, large day cells and lines for notes](docs/images/pdf_monthly.png) | ![Four cards with two months each](docs/images/pdf_office.png) |
+
+The pictures use made-up data. To create them again, run `python docs/make_screenshots.py`.
+
 ## Installation
 
 ```bash
