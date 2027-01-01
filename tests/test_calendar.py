@@ -122,6 +122,19 @@ class RenderTest(TempDirTest):
             render.render_month_column(SAMPLE, style, date(2026, 11, 5), 4)
         self.assertEqual([call.args[2:4] for call in draw.call_args_list], [(2026, 11), (2026, 12), (2027, 1), (2027, 2)])
 
+    def test_poppler_installed_with_winget_is_found(self):
+        with patch.dict(os.environ, LOCALAPPDATA=str(self.folder)):
+            self.assertIsNone(render.find_poppler())
+            folder = (self.folder / "Microsoft/WinGet/Packages/oschwartz10612.Poppler_x"
+                      / "poppler-25.07.0/Library/bin")
+            folder.mkdir(parents=True)
+            self.assertEqual(render.find_poppler(), str(folder))
+
+    def test_page_image(self):
+        render.create_full_year_pdf(self.folder / "c.pdf", SAMPLE)
+        image = render.pdf_page_image(self.folder / "c.pdf", dpi=50)
+        self.assertGreater(image.width, image.height)
+
     def test_command_line(self):
         self.assertEqual(gen_calendar.main(["--year", "2030", "--format", "full", "--output-dir", str(self.folder)]), 0)
         self.assertTrue((self.folder / "calendar_2030_full.pdf").exists())

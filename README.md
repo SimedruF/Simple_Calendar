@@ -24,7 +24,7 @@ source .venv/bin/activate  # On Windows: .venv\Scripts\activate.bat
 pip install -r requirements.txt
 ```
 
-The preview and the desktop calendars also need Poppler: `sudo apt install poppler-utils` on Debian and Ubuntu, `brew install poppler` on macOS. On Windows, download it and add its `bin` folder to `PATH`.
+The preview and the desktop calendars also need Poppler: `sudo apt install poppler-utils` on Debian and Ubuntu, `brew install poppler` on macOS. On Windows, run `winget install oschwartz10612.Poppler`, which the application finds by itself, or download it and add its `bin` folder to `PATH`.
 
 ## Usage
 

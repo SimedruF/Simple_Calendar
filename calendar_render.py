@@ -401,10 +401,20 @@ def generate_pdfs(settings):
     return paths
 
 
+def find_poppler():
+    """Folder of Poppler installed with WinGet on Windows, or None to search PATH."""
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if not local_app_data:
+        return None
+    packages = Path(local_app_data) / "Microsoft" / "WinGet" / "Packages"
+    folders = sorted(packages.glob("oschwartz10612.Poppler*/poppler-*/Library/bin"))
+    return str(folders[-1]) if folders else None
+
+
 def pdf_page_image(path, dpi=150):
     """Renders the first page of a PDF as a PIL image."""
     from pdf2image import convert_from_path
-    return convert_from_path(str(path), dpi=dpi, first_page=1, last_page=1)[0]
+    return convert_from_path(str(path), dpi=dpi, first_page=1, last_page=1, poppler_path=find_poppler())[0]
 
 
 def texture_data(image):
