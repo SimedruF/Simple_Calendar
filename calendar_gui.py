@@ -1,930 +1,452 @@
-import dearpygui.dearpygui as dpg
-from reportlab.lib.pagesizes import A4, landscape
-from reportlab.lib.units import cm
-from reportlab.pdfgen import canvas
-from reportlab.lib.colors import red, black, gray
-from calendar import month_name, Calendar
-from datetime import date, datetime
+#!/usr/bin/env python3
+"""Calendar Generator: the application window."""
 import os
+import subprocess
+import sys
 import tempfile
-from PIL import Image
-import io
+from pathlib import Path
 
-# Default holidays (Romanian legal holidays - non-working days)
-default_holidays = {
-    1: [1, 2, 6, 7, 24],  # 1-2 Jan: New Year's Day | 6 Jan: Epiphany | 7 Jan: John the Baptist | 24 Jan: Unification Day
-    2: [],
-    3: [],
-    4: [10, 12, 13],  # Easter 2026: Good Friday (10 Apr), Easter Sunday (12 Apr), Easter Monday (13 Apr)
-    5: [1, 31],  # 1 May: Labour Day | 31 May: Pentecost Sunday
-    6: [1],  # 1 June: Children's Day + Pentecost Monday
-    7: [],
-    8: [15],  # 15 Aug: Assumption of Mary
-    9: [],
-    10: [],
-    11: [30],  # 30 Nov: Saint Andrew's Day
-    12: [1, 25, 26]  # 1 Dec: National Day | 25-26 Dec: Christmas
-}
+import dearpygui.dearpygui as dpg
 
-# Astronomical events (equinoxes and solstices)
-equinoxes_solstices = {
-    3: [20],  # Spring Equinox
-    6: [21],  # Summer Solstice
-    9: [23],  # Autumn Equinox
-    12: [21]  # Winter Solstice
-}
+from calendar_data import holidays_for_year
+from calendar_fonts import font_families, ui_font_path
+from calendar_ics import export_ics, import_birthdays
+from calendar_render import CREATORS, generate_pdfs, pdf_page_image, selected_formats, texture_data
+from calendar_settings import (FONT_STYLES, FORMATS, LANGUAGES, MAX_YEAR, MIN_YEAR, OFFICE_LAYOUTS, Birthday,
+                               CalendarSettings, load_settings, parse_days, save_settings)
 
-# Moon phases for 2026 (main phases)
-moon_phases = {
-    1: [(3, 'new'), (10, 'first'), (18, 'full'), (25, 'last')],  # New, First Q, Full, Last Q
-    2: [(1, 'new'), (9, 'first'), (16, 'full'), (24, 'last')],
-    3: [(3, 'new'), (11, 'first'), (18, 'full'), (25, 'last')],
-    4: [(1, 'new'), (9, 'first'), (16, 'full'), (24, 'last')],
-    5: [(1, 'new'), (9, 'first'), (16, 'full'), (23, 'last'), (30, 'new')],
-    6: [(7, 'first'), (14, 'full'), (22, 'last'), (29, 'new')],
-    7: [(7, 'first'), (14, 'full'), (21, 'last'), (28, 'new')],
-    8: [(5, 'first'), (12, 'full'), (20, 'last'), (27, 'new')],
-    9: [(4, 'first'), (11, 'full'), (18, 'last'), (25, 'new')],
-    10: [(3, 'first'), (10, 'full'), (18, 'last'), (25, 'new')],
-    11: [(2, 'first'), (9, 'full'), (16, 'last'), (23, 'new')],
-    12: [(1, 'first'), (8, 'full'), (16, 'last'), (23, 'new'), (30, 'first')]
-}
+APP_DIR = Path(__file__).resolve().parent
+MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July",
+               "August", "September", "October", "November", "December"]
 
-# Default birthdays (empty by default, user can add custom birthdays)
-default_birthdays = {
-    1: [], 2: [], 3: [], 4: [], 5: [], 6: [],
-    7: [], 8: [], 9: [], 10: [], 11: [], 12: []
-}
+TITLE_COLOR = (100, 200, 255)
+MONTH_COLOR = (150, 150, 255)
+HINT_COLOR = (180, 180, 180)
+OK_COLOR = (0, 255, 0)
+WARNING_COLOR = (255, 200, 80)
+ERROR_COLOR = (255, 100, 100)
 
-def draw_cutting_border(c, x, y, width, height):
-    """
-    Draws a cutting border for easier paper trimming.
-    """
-    c.setLineWidth(0.5)
-    c.setStrokeColorRGB(0.5, 0.5, 0.5)  # Gray color
-    c.setDash(3, 3)  # Dashed line
-    c.rect(x, y, width, height)
-    c.setDash()  # Reset to solid line
-    c.setStrokeColorRGB(0, 0, 0)  # Black color
+SECTIONS = ["basic", "fonts", "colors", "features", "holidays", "birthdays"]
 
-def draw_calendar(c, year, month, x, y, width_offset, height_offset, holidays_dict, month_font=("Helvetica-Bold", 12), day_font=("Helvetica-Bold", 11), bg_color=(1, 1, 1), normal_text_color=(0, 0, 0), weekend_bg_color=(0.94, 0.94, 0.94), holiday_bg_color=(1, 0.9, 0.9), week_num_text_color=(0.5, 0.5, 0.5), week_num_bg_color=(1, 1, 1), show_week_numbers=True, highlight_holidays=True, show_equinoxes=False, equinox_circle_color=(0, 0.5, 1), show_moon_phases=False, moon_phase_color=(0.3, 0.3, 0.6), moon_phase_size=10, show_birthdays=False, birthdays_dict={}, birthday_square_color=(1, 0.75, 0.8)):
-    """
-    Draws the calendar for a specific month.
-    """
-    cal = Calendar()
-    month_days = cal.monthdayscalendar(year, month)
-    month_name_str = month_name[month]
-    
-    # Draw background
-    c.setFillColorRGB(bg_color[0], bg_color[1], bg_color[2])
-    c.rect(x + width_offset - 1.5 * cm, y + height_offset - 0.5 * cm, 8 * cm, 7.5 * cm, fill=1, stroke=0)
-    
-    c.setLineWidth(1)
-    c.setFont(month_font[0], month_font[1])
-    c.setFillColorRGB(normal_text_color[0], normal_text_color[1], normal_text_color[2])
-    c.drawCentredString(x + width_offset + 2.5 * cm, y + height_offset + 7 * cm, month_name_str)
-    
-    add_y_offset = 10
-    add_x_offset = -0.1
+# Settings whose widget has the same tag as the setting and holds its value directly
+PLAIN_FIELDS = ["year", "output_dir", "photo_dir", "font_family", "font_style", "month_font_size", "day_font_size",
+                "show_week_numbers", "highlight_holidays", "show_equinoxes", "show_moon_phases", "moon_phase_size",
+                "show_birthdays", "show_birthday_legend", "show_ages"]
+COLOR_FIELDS = ["bg_color", "normal_text_color", "weekend_bg_color", "holiday_bg_color", "week_num_text_color",
+                "week_num_bg_color", "equinox_circle_color", "moon_phase_color", "birthday_square_color"]
+# Settings chosen from a list, with the label of each value
+CHOICE_FIELDS = {"format": FORMATS, "office_layout": OFFICE_LAYOUTS, "language": LANGUAGES}
 
-    c.setFont(day_font[0], day_font[1])
-    day_names = ["Mo", "Tue", "We", "Th", "Fr", "Sat", "Sun"]
-    for i, day_name in enumerate(day_names):
-        c.setFillColorRGB(0.9, 0.9, 0.9)
-        c.setLineWidth(0)
-        c.setFillColorRGB(normal_text_color[0], normal_text_color[1], normal_text_color[2])
-        c.drawCentredString(x + width_offset + (i + add_x_offset) * cm, y + (height_offset+10) + 6 * cm, day_name)
+# Names of the holidays the user has unticked, kept when the year changes
+disabled_holidays = set()
+# Rows of the birthday table; the inputs of a row are tagged birthday_<row>_<field>
+birthday_rows = []
+last_pdf = None
 
-    week_num = 1
-    for week in month_days:
-        first_day_of_week = next((day for day in week if day != 0), None)
-        if first_day_of_week:
-            week_number = date(year, month, first_day_of_week).isocalendar()[1]
-        
-        # Draw day backgrounds first
-        for i, day in enumerate(week):
-            if day != 0:
-                # Determine background color and draw it
-                day_bg_color = bg_color  # default
-                if highlight_holidays and day in holidays_dict.get(month, []):
-                    day_bg_color = holiday_bg_color
-                elif i == 5 or i == 6:  # Saturday or Sunday
-                    day_bg_color = weekend_bg_color
-                
-                # Draw day background - scale with font size
-                cell_width = 0.95 * cm * (day_font[1] / 11)  # Scale based on font size
-                cell_height = 0.65 * cm * (day_font[1] / 11)
-                cell_x = x + width_offset + (i + add_x_offset) * cm - cell_width / 2
-                cell_y = y + (height_offset) + (9 - week_num) * 0.7 * cm - cell_height / 2
-                c.setFillColorRGB(day_bg_color[0], day_bg_color[1], day_bg_color[2])
-                c.rect(cell_x, cell_y, cell_width, cell_height, fill=1, stroke=0)
-        
-        # Draw week number (after backgrounds so it's not covered)
-        if show_week_numbers and first_day_of_week:
-            week_num_x = x + width_offset - 1.6 * cm  # Moved further left
-            week_num_y = y + (height_offset) + (9 - week_num) * 0.7 * cm
-            
-            # Draw week number background
-            c.setFillColorRGB(week_num_bg_color[0], week_num_bg_color[1], week_num_bg_color[2])
-            c.rect(week_num_x - 0.15 * cm, week_num_y - 0.15 * cm, 0.6 * cm, 0.45 * cm, fill=1, stroke=0)
-            
-            # Draw week number text
-            c.setFillColorRGB(week_num_text_color[0], week_num_text_color[1], week_num_text_color[2])
-            c.drawString(week_num_x, week_num_y, str(week_number))
-        
-        # Draw day numbers
-        for i, day in enumerate(week):
-            if day != 0:
-                # Determine text color
-                if highlight_holidays and day in holidays_dict.get(month, []):
-                    c.setFillColor(red)
-                elif i == 5:  # Saturday
-                    c.setFillColor(gray)
-                elif i == 6:  # Sunday
-                    c.setFillColor(red)
-                else:
-                    c.setFillColorRGB(normal_text_color[0], normal_text_color[1], normal_text_color[2])
-                c.drawCentredString(x + width_offset + (i + add_x_offset) * cm, y + (height_offset) + (9 - week_num) * 0.7 * cm, str(day))
-        week_num += 1
-    
-    # Draw circles around equinoxes and solstices (on top of everything)
-    if show_equinoxes:
-        week_num = 1
-        for week in month_days:
-            for i, day in enumerate(week):
-                if day != 0 and day in equinoxes_solstices.get(month, []):
-                    circle_x = x + width_offset + (i + add_x_offset) * cm
-                    circle_y = y + (height_offset) + (9 - week_num) * 0.7 * cm + 0.15 * cm  # Moved up by 1.5mm
-                    circle_radius = (0.35 * cm - 0.07 * cm) * (day_font[1] / 11)  # Reduced by 0.7mm and scale with font size
-                    
-                    c.setStrokeColorRGB(equinox_circle_color[0], equinox_circle_color[1], equinox_circle_color[2])
-                    c.setLineWidth(1.5)
-                    c.circle(circle_x, circle_y, circle_radius, stroke=1, fill=0)
-            week_num += 1
-    
-    # Draw moon phase symbols (on top of everything)
-    if show_moon_phases:
-        month_moon_phases = {day: phase_type for day, phase_type in moon_phases.get(month, [])}
-        week_num = 1
-        for week in month_days:
-            for i, day in enumerate(week):
-                if day != 0 and day in month_moon_phases:
-                    phase_type = month_moon_phases[day]
-                    moon_x = x + width_offset + (i + add_x_offset) * cm + 0.38 * cm + 0.1 * cm
-                    moon_y = y + (height_offset) + (9 - week_num) * 0.7 * cm + 0.25 * cm
-                    radius = moon_phase_size / 2.8  # Convert font size to radius
-                    
-                    c.setStrokeColorRGB(moon_phase_color[0], moon_phase_color[1], moon_phase_color[2])
-                    c.setFillColorRGB(moon_phase_color[0], moon_phase_color[1], moon_phase_color[2])
-                    c.setLineWidth(1)
-                    
-                    if phase_type == 'new':  # New moon - filled circle
-                        c.circle(moon_x, moon_y, radius, stroke=1, fill=1)
-                    elif phase_type == 'full':  # Full moon - empty circle
-                        c.circle(moon_x, moon_y, radius, stroke=1, fill=0)
-                    elif phase_type == 'first':  # First quarter - right half filled
-                        c.circle(moon_x, moon_y, radius, stroke=1, fill=0)
-                        # Fill right half
-                        path = c.beginPath()
-                        path.moveTo(moon_x, moon_y - radius)
-                        path.lineTo(moon_x, moon_y + radius)
-                        path.arcTo(moon_x - radius, moon_y - radius, moon_x + radius, moon_y + radius, 270, 180)
-                        c.drawPath(path, stroke=0, fill=1)
-                    elif phase_type == 'last':  # Last quarter - left half filled
-                        c.circle(moon_x, moon_y, radius, stroke=1, fill=0)
-                        # Fill left half
-                        path = c.beginPath()
-                        path.moveTo(moon_x, moon_y - radius)
-                        path.lineTo(moon_x, moon_y + radius)
-                        path.arcTo(moon_x - radius, moon_y - radius, moon_x + radius, moon_y + radius, 90, 180)
-                        c.drawPath(path, stroke=0, fill=1)
-            week_num += 1
-    
-    # Draw squares around birthdays (on top of everything)
-    if show_birthdays:
-        month_birthdays = birthdays_dict.get(month, [])
-        week_num = 1
-        for week in month_days:
-            for i, day in enumerate(week):
-                if day != 0 and day in month_birthdays:
-                    square_x = x + width_offset + (i + add_x_offset) * cm
-                    square_y = y + (height_offset) + (9 - week_num) * 0.7 * cm + 0.1 * cm  # Moved 1mm up
-                    square_width = (0.35 * cm) * (day_font[1] / 11)  # Scale with font size
-                    square_height = (0.28 * cm) * (day_font[1] / 11)  # Slightly shorter height
-                    
-                    c.setStrokeColorRGB(birthday_square_color[0], birthday_square_color[1], birthday_square_color[2])
-                    c.setLineWidth(1.5)
-                    c.rect(square_x - square_width, square_y - square_height, 
-                           square_width * 2, square_height * 2, stroke=1, fill=0)
-            week_num += 1
-    
-    c.setFillColorRGB(normal_text_color[0], normal_text_color[1], normal_text_color[2])  # Reset color
 
-def create_calendar_pdf(filename, year, holidays_dict, month_font=("Helvetica-Bold", 12), day_font=("Helvetica-Bold", 11), bg_color=(1, 1, 1), normal_text_color=(0, 0, 0), weekend_bg_color=(0.94, 0.94, 0.94), holiday_bg_color=(1, 0.9, 0.9), week_num_text_color=(0.5, 0.5, 0.5), week_num_bg_color=(1, 1, 1), show_week_numbers=True, highlight_holidays=True, show_equinoxes=False, equinox_circle_color=(0, 0.5, 1), show_moon_phases=False, moon_phase_color=(0.3, 0.3, 0.6), moon_phase_size=10, show_birthdays=False, birthdays_dict={}, birthday_square_color=(1, 0.75, 0.8)):
-    """
-    Creates a PDF file with the calendar for a specific year (4 months per page).
-    """
-    c = canvas.Canvas(filename, pagesize=A4)
-    width, height = A4
-    
-    # Border dimensions: 10 cm x 13 cm
-    border_width = 10 * cm
-    border_height = 13 * cm
-    
-    for month in range(1, 13, 4):
-        c.setLineWidth(1)
-        inner_x = (width - 16.5 * cm) / 2
-        inner_y = (height - 1 * cm) / 2
-        
-        # Calculate border positions for left column (2 months)
-        left_border_x = inner_x - 2.0 * cm
-        left_border_y = inner_y + 0.7 * cm
-        
-        # Calculate border positions for right column (2 months)
-        right_border_x = inner_x + 10 * cm - 2.0 * cm
-        right_border_y = inner_y + 0.7 * cm
+def set_status(text, color=OK_COLOR):
+    dpg.set_value("status_text", text)
+    dpg.configure_item("status_text", color=color)
 
-        # Draw calendars first
-        draw_calendar(c, year, month, inner_x, inner_y, 0, 5.7 * cm, holidays_dict, month_font, day_font, bg_color, normal_text_color, weekend_bg_color, holiday_bg_color, week_num_text_color, week_num_bg_color, show_week_numbers, highlight_holidays, show_equinoxes, equinox_circle_color, show_moon_phases, moon_phase_color, moon_phase_size, show_birthdays, birthdays_dict, birthday_square_color)
-        
-        if month + 1 <= 12:
-            draw_calendar(c, year, month + 1, inner_x, inner_y, 0, 0, holidays_dict, month_font, day_font, bg_color, normal_text_color, weekend_bg_color, holiday_bg_color, week_num_text_color, week_num_bg_color, show_week_numbers, highlight_holidays, show_equinoxes, equinox_circle_color, show_moon_phases, moon_phase_color, moon_phase_size, show_birthdays, birthdays_dict, birthday_square_color)
-        
-        if month + 2 <= 12:
-            draw_calendar(c, year, month + 2, inner_x, inner_y, 10 * cm, 5.7 * cm, holidays_dict, month_font, day_font, bg_color, normal_text_color, weekend_bg_color, holiday_bg_color, week_num_text_color, week_num_bg_color, show_week_numbers, highlight_holidays, show_equinoxes, equinox_circle_color, show_moon_phases, moon_phase_color, moon_phase_size, show_birthdays, birthdays_dict, birthday_square_color)
-        
-        if month + 3 <= 12:
-            draw_calendar(c, year, month + 3, inner_x, inner_y, 10 * cm, 0, holidays_dict, month_font, day_font, bg_color, normal_text_color, weekend_bg_color, holiday_bg_color, week_num_text_color, week_num_bg_color, show_week_numbers, highlight_holidays, show_equinoxes, equinox_circle_color, show_moon_phases, moon_phase_color, moon_phase_size, show_birthdays, birthdays_dict, birthday_square_color)
 
-        # Draw cutting borders on top (after all calendars)
-        draw_cutting_border(c, left_border_x, left_border_y, border_width, border_height)
-        draw_cutting_border(c, right_border_x, right_border_y, border_width, border_height)
+# --- Reading the settings from the widgets
 
-        c.showPage()
-    
-    c.save()
+def collect_settings():
+    """Returns (settings, list of problems). Invalid entries are left out and reported."""
+    values = {name: dpg.get_value(name) for name in PLAIN_FIELDS}
+    for name, labels in CHOICE_FIELDS.items():
+        values[name] = next(key for key, label in labels.items() if label == dpg.get_value(name))
+    for name in COLOR_FIELDS:
+        values[name] = tuple(min(255, max(0, round(v))) for v in dpg.get_value(name)[:3])
 
-def create_full_year_calendar_pdf(filename, year, holidays_dict, month_font=("Helvetica-Bold", 12), day_font=("Helvetica-Bold", 11), bg_color=(1, 1, 1), normal_text_color=(0, 0, 0), weekend_bg_color=(0.94, 0.94, 0.94), holiday_bg_color=(1, 0.9, 0.9), week_num_text_color=(0.5, 0.5, 0.5), week_num_bg_color=(1, 1, 1), show_week_numbers=True, highlight_holidays=True, show_equinoxes=False, equinox_circle_color=(0, 0.5, 1), show_moon_phases=False, moon_phase_color=(0.3, 0.3, 0.6), moon_phase_size=10, show_birthdays=False, birthdays_dict={}, birthday_square_color=(1, 0.75, 0.8)):
-    """
-    Creates a PDF file with all months of a year on a single A4 sheet.
-    """
-    c = canvas.Canvas(filename, pagesize=landscape(A4))
-    width, height = landscape(A4)
-    
-    c.setFont(month_font[0], 18)
-    c.setFillColorRGB(normal_text_color[0], normal_text_color[1], normal_text_color[2])
-    c.drawCentredString(width / 2, height - 0.5 * cm, str(year))
-    
-    x_offsets = [2 * cm, 12 * cm, 22 * cm]
-    y_offsets = [height - 8.5 * cm - i * 5 * cm for i in range(4)]
+    problems = []
+    custom_holidays = {}
+    for month in range(1, 13):
+        days, invalid = parse_days(dpg.get_value(f"custom_{month}"), month)
+        if days:
+            custom_holidays[month] = days
+        if invalid:
+            problems.append(f"custom holidays in {MONTH_NAMES[month - 1]}: {', '.join(invalid)}")
 
-    month = 1
-    for y_offset in y_offsets:
-        for x_offset in x_offsets:
-            if month <= 12:
-                draw_calendar(c, year, month, x_offset, y_offset, 13, 12, holidays_dict, month_font, day_font, bg_color, normal_text_color, weekend_bg_color, holiday_bg_color, week_num_text_color, week_num_bg_color, show_week_numbers, highlight_holidays, show_equinoxes, equinox_circle_color, show_moon_phases, moon_phase_color, moon_phase_size, show_birthdays, birthdays_dict, birthday_square_color)
-                month += 1
+    birthdays = []
+    for row in birthday_rows:
+        day, month_name, name, birth_year = (dpg.get_value(f"birthday_{row}_{key}")
+                                             for key in ("day", "month", "name", "year"))
+        birth_year = birth_year.strip()
+        try:
+            year = int(birth_year) if birth_year else None
+            if year is not None and not MIN_YEAR <= year <= MAX_YEAR:
+                raise ValueError
+            birthdays.append(Birthday(MONTH_NAMES.index(month_name) + 1, day, name.strip(), year))
+        except ValueError:
+            problems.append(f"birthday {day} {month_name} {name} {birth_year}".rstrip())
 
-    c.save()
+    settings = CalendarSettings(**values, disabled_holidays=sorted(disabled_holidays),
+                                custom_holidays=custom_holidays, birthdays=birthdays)
+    return settings, problems
 
-def preview_calendar_callback():
-    """Callback function for previewing calendar."""
-    year = dpg.get_value("year_input")
-    format_type = dpg.get_value("format_combo")
-    
-    # Get font settings
-    font_family = dpg.get_value("font_family")
-    font_style = dpg.get_value("font_style")
-    month_font_size = dpg.get_value("month_font_size")
-    day_font_size = dpg.get_value("day_font_size")
-    
-    # Build font names
-    if font_family == "Times-Roman":
-        font_map = {
-            "Normal": "Times-Roman",
-            "Bold": "Times-Bold",
-            "Italic": "Times-Italic",
-            "Bold-Italic": "Times-BoldItalic"
-        }
-        font_name = font_map[font_style]
+
+# --- Actions
+
+def generate_callback():
+    global last_pdf
+    try:
+        settings, problems = collect_settings()
+        save_settings(settings)
+        paths = generate_pdfs(settings)
+    except Exception as error:
+        set_status(f"Error: {error}", ERROR_COLOR)
+        return
+    last_pdf = paths[0]
+    dpg.show_item("open_pdf_button")
+    message = f"Generated {', '.join(path.name for path in paths)} in {paths[0].parent}"
+    if problems:
+        set_status(f"{message}\nIgnored invalid entries - {'; '.join(problems)}", WARNING_COLOR)
     else:
-        style_suffix = {
-            "Normal": "",
-            "Bold": "-Bold",
-            "Italic": "-Oblique",
-            "Bold-Italic": "-BoldOblique"
-        }
-        font_name = font_family + style_suffix[font_style]
-    
-    month_font = (font_name, month_font_size)
-    day_font = (font_name, day_font_size)
-    
-    # Get colors with default values if not yet set
-    bg_rgb = dpg.get_value("bg_color") or (255, 255, 255, 255)
-    bg_color = (bg_rgb[0]/255, bg_rgb[1]/255, bg_rgb[2]/255)
-    
-    normal_rgb = dpg.get_value("text_color") or (0, 0, 0, 255)
-    normal_text_color = (normal_rgb[0]/255, normal_rgb[1]/255, normal_rgb[2]/255)
-    
-    weekend_rgb = dpg.get_value("weekend_bg_color") or (240, 240, 240, 255)
-    weekend_bg_color = (weekend_rgb[0]/255, weekend_rgb[1]/255, weekend_rgb[2]/255)
-    
-    holiday_rgb = dpg.get_value("holiday_bg_color") or (255, 230, 230, 255)
-    holiday_bg_color = (holiday_rgb[0]/255, holiday_rgb[1]/255, holiday_rgb[2]/255)
-    
-    week_num_text_rgb = dpg.get_value("week_num_text_color") or (128, 128, 128, 255)
-    week_num_text_color = (week_num_text_rgb[0]/255, week_num_text_rgb[1]/255, week_num_text_rgb[2]/255)
-    
-    week_num_bg_rgb = dpg.get_value("week_num_bg_color") or (255, 255, 255, 255)
-    week_num_bg_color = (week_num_bg_rgb[0]/255, week_num_bg_rgb[1]/255, week_num_bg_rgb[2]/255)
-    
-    equinox_rgb = dpg.get_value("equinox_circle_color") or (0, 128, 255, 255)
-    equinox_circle_color = (equinox_rgb[0]/255, equinox_rgb[1]/255, equinox_rgb[2]/255)
-    
-    moon_phase_rgb = dpg.get_value("moon_phase_color") or (76, 76, 153, 255)
-    moon_phase_color = (moon_phase_rgb[0]/255, moon_phase_rgb[1]/255, moon_phase_rgb[2]/255)
-    
-    show_week_numbers = dpg.get_value("show_week_numbers") if dpg.get_value("show_week_numbers") is not None else True
-    highlight_holidays = dpg.get_value("highlight_holidays") if dpg.get_value("highlight_holidays") is not None else True
-    show_equinoxes = dpg.get_value("show_equinoxes") if dpg.get_value("show_equinoxes") is not None else False
-    show_moon_phases = dpg.get_value("show_moon_phases") if dpg.get_value("show_moon_phases") is not None else False
-    moon_phase_size = dpg.get_value("moon_phase_size") or 10
-    
-    show_birthdays = dpg.get_value("show_birthdays") if dpg.get_value("show_birthdays") is not None else False
-    birthday_square_rgb = dpg.get_value("birthday_square_color") or (255, 191, 204, 255)
-    birthday_square_color = (birthday_square_rgb[0]/255, birthday_square_rgb[1]/255, birthday_square_rgb[2]/255)
-    
-    # Get birthdays
-    birthdays_dict = {}
-    for month in range(1, 13):
-        birthdays_input = dpg.get_value(f"birthdays_{month}")
-        if birthdays_input:
-            try:
-                birthday_days = [int(d.strip()) for d in birthdays_input.split(',') if d.strip()]
-                birthdays_dict[month] = [d for d in birthday_days if 1 <= d <= 31]
-            except ValueError:
-                birthdays_dict[month] = []
-        else:
-            birthdays_dict[month] = []
-    
-    # Get holidays
-    holidays_dict = {}
-    for month in range(1, 13):
-        holidays_dict[month] = []
-        for day in default_holidays.get(month, []):
-            if dpg.get_value(f"holiday_{month}_{day}"):
-                holidays_dict[month].append(day)
-    
-    for month in range(1, 13):
-        custom_input = dpg.get_value(f"custom_{month}")
-        if custom_input:
-            try:
-                custom_days = [int(d.strip()) for d in custom_input.split(',') if d.strip()]
-                holidays_dict[month].extend([d for d in custom_days if 1 <= d <= 31 and d not in holidays_dict[month]])
-            except ValueError:
-                pass
-    
+        set_status(message)
+
+
+def open_pdf_callback():
     try:
-        # Generate temporary PDFs for both formats
-        with tempfile.NamedTemporaryFile(suffix='_4months.pdf', delete=False) as tmp_pdf1:
-            tmp_pdf1_path = tmp_pdf1.name
-        with tempfile.NamedTemporaryFile(suffix='_12months.pdf', delete=False) as tmp_pdf2:
-            tmp_pdf2_path = tmp_pdf2.name
-        
-        # Generate 4 months/page calendar
-        create_calendar_pdf(tmp_pdf1_path, year, holidays_dict, month_font, day_font, bg_color, normal_text_color, weekend_bg_color, holiday_bg_color, week_num_text_color, week_num_bg_color, show_week_numbers, highlight_holidays, show_equinoxes, equinox_circle_color, show_moon_phases, moon_phase_color, moon_phase_size, show_birthdays, birthdays_dict, birthday_square_color)
-        
-        # Generate 12 months/page calendar
-        create_full_year_calendar_pdf(tmp_pdf2_path, year, holidays_dict, month_font, day_font, bg_color, normal_text_color, weekend_bg_color, holiday_bg_color, week_num_text_color, week_num_bg_color, show_week_numbers, highlight_holidays, show_equinoxes, equinox_circle_color, show_moon_phases, moon_phase_color, moon_phase_size, show_birthdays, birthdays_dict, birthday_square_color)
-        
-        # Convert PDFs to images using pdf2image
-        try:
-            from pdf2image import convert_from_path
-            
-            # Convert first format (4 months/page)
-            images1 = convert_from_path(tmp_pdf1_path, dpi=150, first_page=1, last_page=1)
-            
-            # Convert second format (12 months/page)
-            images2 = convert_from_path(tmp_pdf2_path, dpi=150, first_page=1, last_page=1)
-            
-            # Create preview windows for both formats
-            if images1:
-                # Save first page as temporary PNG
-                with tempfile.NamedTemporaryFile(suffix='.png', delete=False) as tmp_png:
-                    tmp_png1_path = tmp_png.name
-                
-                images1[0].save(tmp_png1_path, 'PNG')
-                
-                # Load and display in Dear PyGui window
-                width1, height1, channels1, data1 = dpg.load_image(tmp_png1_path)
-                
-                # Scale image to fit window (max 700px width)
-                scale1 = min(1.0, 700 / width1)
-                display_width1 = int(width1 * scale1)
-                display_height1 = int(height1 * scale1)
-                
-                # Create or update first preview window
-                if dpg.does_item_exist("preview_window_1"):
-                    dpg.delete_item("preview_window_1")
-                
-                with dpg.window(label="Preview: 4 Months/Page", tag="preview_window_1", width=display_width1 + 50, height=display_height1 + 100, pos=[50, 50]):
-                    if dpg.does_item_exist("preview_texture_1"):
-                        dpg.delete_item("preview_texture_1")
-                    
-                    with dpg.texture_registry():
-                        dpg.add_static_texture(width1, height1, data1, tag="preview_texture_1")
-                    
-                    dpg.add_image("preview_texture_1", width=display_width1, height=display_height1)
-                    dpg.add_button(label="Close Preview", callback=lambda: dpg.delete_item("preview_window_1"), width=200)
-                
-                # Clean up temp files
-                try:
-                    os.unlink(tmp_png1_path)
-                except:
-                    pass
-            
-            if images2:
-                # Save second page as temporary PNG
-                with tempfile.NamedTemporaryFile(suffix='.png', delete=False) as tmp_png:
-                    tmp_png2_path = tmp_png.name
-                
-                images2[0].save(tmp_png2_path, 'PNG')
-                
-                # Load and display in Dear PyGui window
-                width2, height2, channels2, data2 = dpg.load_image(tmp_png2_path)
-                
-                # Scale image to fit window (max 900px width for landscape)
-                scale2 = min(1.0, 900 / width2)
-                display_width2 = int(width2 * scale2)
-                display_height2 = int(height2 * scale2)
-                
-                # Create or update second preview window (offset to the right)
-                if dpg.does_item_exist("preview_window_2"):
-                    dpg.delete_item("preview_window_2")
-                
-                with dpg.window(label="Preview: 12 Months/Page", tag="preview_window_2", width=display_width2 + 50, height=display_height2 + 100, pos=[display_width1 + 100, 50]):
-                    if dpg.does_item_exist("preview_texture_2"):
-                        dpg.delete_item("preview_texture_2")
-                    
-                    with dpg.texture_registry():
-                        dpg.add_static_texture(width2, height2, data2, tag="preview_texture_2")
-                    
-                    dpg.add_image("preview_texture_2", width=display_width2, height=display_height2)
-                    dpg.add_button(label="Close Preview", callback=lambda: dpg.delete_item("preview_window_2"), width=200)
-                
-                # Clean up temp files
-                try:
-                    os.unlink(tmp_png2_path)
-                except:
-                    pass
-            
-        except ImportError:
-            dpg.set_value("status_text", "Error: pdf2image not installed. Install with: pip install pdf2image")
-            dpg.configure_item("status_text", color=(255, 100, 100))
-        except Exception as e:
-            dpg.set_value("status_text", f"Preview error: {str(e)}")
-            dpg.configure_item("status_text", color=(255, 100, 100))
-        
-        # Clean up temp PDFs
-        try:
-            os.unlink(tmp_pdf1_path)
-            os.unlink(tmp_pdf2_path)
-        except:
-            pass
-            
-    except Exception as e:
-        dpg.set_value("status_text", f"Error: {str(e)}")
-        dpg.configure_item("status_text", color=(255, 100, 100))
-
-def generate_calendar_callback():
-    """Callback function for generating calendar PDFs."""
-    year = dpg.get_value("year_input")
-    format_type = dpg.get_value("format_combo")
-    
-    # Get font settings
-    font_family = dpg.get_value("font_family")
-    font_style = dpg.get_value("font_style")
-    month_font_size = dpg.get_value("month_font_size")
-    day_font_size = dpg.get_value("day_font_size")
-    
-    # Build font names based on family
-    if font_family == "Times-Roman":
-        font_map = {
-            "Normal": "Times-Roman",
-            "Bold": "Times-Bold",
-            "Italic": "Times-Italic",
-            "Bold-Italic": "Times-BoldItalic"
-        }
-        font_name = font_map[font_style]
-    else:  # Helvetica or Courier
-        style_suffix = {
-            "Normal": "",
-            "Bold": "-Bold",
-            "Italic": "-Oblique",
-            "Bold-Italic": "-BoldOblique"
-        }
-        font_name = font_family + style_suffix[font_style]
-    
-    month_font = (font_name, month_font_size)
-    day_font = (font_name, day_font_size)
-    
-    # Get color settings (convert from 0-255 to 0-1 range for ReportLab)
-    bg_color_rgb = dpg.get_value("bg_color")
-    bg_color = (bg_color_rgb[0]/255, bg_color_rgb[1]/255, bg_color_rgb[2]/255)
-    
-    normal_text_rgb = dpg.get_value("normal_text_color")
-    normal_text_color = (normal_text_rgb[0]/255, normal_text_rgb[1]/255, normal_text_rgb[2]/255)
-    
-    weekend_bg_rgb = dpg.get_value("weekend_bg_color")
-    weekend_bg_color = (weekend_bg_rgb[0]/255, weekend_bg_rgb[1]/255, weekend_bg_rgb[2]/255)
-    
-    holiday_bg_rgb = dpg.get_value("holiday_bg_color")
-    holiday_bg_color = (holiday_bg_rgb[0]/255, holiday_bg_rgb[1]/255, holiday_bg_rgb[2]/255)
-    
-    week_num_text_rgb = dpg.get_value("week_num_text_color")
-    week_num_text_color = (week_num_text_rgb[0]/255, week_num_text_rgb[1]/255, week_num_text_rgb[2]/255)
-    
-    week_num_bg_rgb = dpg.get_value("week_num_bg_color")
-    week_num_bg_color = (week_num_bg_rgb[0]/255, week_num_bg_rgb[1]/255, week_num_bg_rgb[2]/255)
-    
-    show_week_numbers = dpg.get_value("show_week_numbers")
-    highlight_holidays = dpg.get_value("highlight_holidays")
-    show_equinoxes = dpg.get_value("show_equinoxes")
-    
-    equinox_circle_rgb = dpg.get_value("equinox_circle_color")
-    equinox_circle_color = (equinox_circle_rgb[0]/255, equinox_circle_rgb[1]/255, equinox_circle_rgb[2]/255)
-    
-    show_moon_phases = dpg.get_value("show_moon_phases")
-    
-    moon_phase_rgb = dpg.get_value("moon_phase_color")
-    moon_phase_color = (moon_phase_rgb[0]/255, moon_phase_rgb[1]/255, moon_phase_rgb[2]/255)
-    
-    moon_phase_size = dpg.get_value("moon_phase_size")
-    
-    show_birthdays = dpg.get_value("show_birthdays")
-    
-    birthday_square_rgb = dpg.get_value("birthday_square_color")
-    birthday_square_color = (birthday_square_rgb[0]/255, birthday_square_rgb[1]/255, birthday_square_rgb[2]/255)
-    
-    # Get birthdays from input fields
-    birthdays_dict = {}
-    for month in range(1, 13):
-        birthdays_input = dpg.get_value(f"birthdays_{month}")
-        if birthdays_input:
-            try:
-                birthday_days = [int(d.strip()) for d in birthdays_input.split(',') if d.strip()]
-                birthdays_dict[month] = [d for d in birthday_days if 1 <= d <= 31]
-            except ValueError:
-                birthdays_dict[month] = []
+        if sys.platform == "win32":
+            os.startfile(last_pdf)
         else:
-            birthdays_dict[month] = []
-    
-    # Get holidays from checkboxes
-    holidays_dict = {}
-    for month in range(1, 13):
-        holidays_dict[month] = []
-        for day in default_holidays.get(month, []):
-            if dpg.get_value(f"holiday_{month}_{day}"):
-                holidays_dict[month].append(day)
-    
-    # Get custom holidays from input fields
-    for month in range(1, 13):
-        custom_input = dpg.get_value(f"custom_{month}")
-        if custom_input:
-            try:
-                custom_days = [int(d.strip()) for d in custom_input.split(',') if d.strip()]
-                holidays_dict[month].extend([d for d in custom_days if 1 <= d <= 31 and d not in holidays_dict[month]])
-            except ValueError:
-                pass
-    
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(last_pdf)],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as error:
+        set_status(f"Could not open the PDF: {error}", ERROR_COLOR)
+
+
+def preview_callback():
+    """Shows the first page of each selected format."""
     try:
-        if format_type == "4 months/page (A4)":
-            filename = f"calendar_{year}_office.pdf"
-            create_calendar_pdf(filename, year, holidays_dict, month_font, day_font, bg_color, normal_text_color, weekend_bg_color, holiday_bg_color, week_num_text_color, week_num_bg_color, show_week_numbers, highlight_holidays, show_equinoxes, equinox_circle_color, show_moon_phases, moon_phase_color, moon_phase_size, show_birthdays, birthdays_dict, birthday_square_color)
-        elif format_type == "12 months/page (A4 landscape)":
-            filename = f"calendar_{year}_full.pdf"
-            create_full_year_calendar_pdf(filename, year, holidays_dict, month_font, day_font, bg_color, normal_text_color, weekend_bg_color, holiday_bg_color, week_num_text_color, week_num_bg_color, show_week_numbers, highlight_holidays, show_equinoxes, equinox_circle_color, show_moon_phases, moon_phase_color, moon_phase_size, show_birthdays, birthdays_dict, birthday_square_color)
-        else:  # Both
-            filename1 = f"calendar_{year}_office.pdf"
-            filename2 = f"calendar_{year}_full.pdf"
-            create_calendar_pdf(filename1, year, holidays_dict, month_font, day_font, bg_color, normal_text_color, weekend_bg_color, holiday_bg_color, week_num_text_color, week_num_bg_color, show_week_numbers, highlight_holidays, show_equinoxes, equinox_circle_color, show_moon_phases, moon_phase_color, moon_phase_size, show_birthdays, birthdays_dict, birthday_square_color)
-            create_full_year_calendar_pdf(filename2, year, holidays_dict, month_font, day_font, bg_color, normal_text_color, weekend_bg_color, holiday_bg_color, week_num_text_color, week_num_bg_color, show_week_numbers, highlight_holidays, show_equinoxes, equinox_circle_color, show_moon_phases, moon_phase_color, moon_phase_size, show_birthdays, birthdays_dict, birthday_square_color)
-            filename = f"{filename1} and {filename2}"
-        
-        dpg.set_value("status_text", f"✓ Successfully generated: {filename}")
-        dpg.configure_item("status_text", color=(0, 255, 0))
-    except Exception as e:
-        dpg.set_value("status_text", f"✗ Error: {str(e)}")
-        dpg.configure_item("status_text", color=(255, 0, 0))
+        settings, problems = collect_settings()
+        images = {}
+        with tempfile.TemporaryDirectory() as folder:
+            for name in selected_formats(settings):
+                path = Path(folder) / f"{name}.pdf"
+                CREATORS[name](path, settings)
+                images[name] = pdf_page_image(path, dpi=110)
+    except ImportError:
+        set_status("Preview needs pdf2image: pip install -r requirements.txt", ERROR_COLOR)
+        return
+    except Exception as error:
+        set_status(f"Preview error: {error}", ERROR_COLOR)
+        return
+    for name in CREATORS:
+        close_preview(None, None, name)
+    for index, (name, image) in enumerate(images.items()):
+        show_preview(name, image, 40 + index * 60)
+    if problems:
+        set_status(f"Ignored invalid entries - {'; '.join(problems)}", WARNING_COLOR)
+    else:
+        set_status("")
 
-def switch_section(sender, app_data, user_data):
-    """Callback to switch between sections."""
-    sections = ["basic_section", "fonts_section", "colors_section", "features_section", "holidays_section", "birthdays_section"]
-    for section in sections:
-        dpg.hide_item(section)
-    dpg.show_item(user_data)
 
-def create_gui():
-    """Creates the Dear PyGui interface."""
-    dpg.create_context()
-    dpg.create_viewport(title="Calendar Generator", width=1000, height=750)
-    
-    current_year = datetime.now().year
-    
-    # Load and set Roboto font
-    with dpg.font_registry():
-        # Try to load Roboto from system fonts
-        roboto_path = "/usr/share/fonts/truetype/Roboto-Regular.ttf"
-        if os.path.exists(roboto_path):
-            default_font = dpg.add_font(roboto_path, 16)
-        else:
-            default_font = None
-    
-    # Load icons as textures
-    icon_textures = {}
-    icon_names = ["basic", "fonts", "colors", "features", "holidays", "birthdays"]
-    for icon_name in icon_names:
-        icon_path = f"icons/{icon_name}.png"
-        if os.path.exists(icon_path):
-            width, height, channels, data = dpg.load_image(icon_path)
-            
+def show_preview(name, image, offset):
+    scale = min(1, 850 / image.width, 510 / image.height)
+    width, height = int(image.width * scale), int(image.height * scale)
+    with dpg.texture_registry():
+        texture = dpg.add_static_texture(image.width, image.height, texture_data(image))
+    with dpg.window(label=f"Preview: {FORMATS[name]}", tag=f"preview_{name}", user_data=texture,
+                    width=width + 35, height=height + 75, pos=[offset, offset],
+                    on_close=lambda: close_preview(None, None, name)):
+        dpg.add_image(texture, width=width, height=height)
+        dpg.add_button(label="Close Preview", width=200, callback=close_preview, user_data=name)
+
+
+def close_preview(sender, app_data, name):
+    window = f"preview_{name}"
+    if dpg.does_item_exist(window):
+        texture = dpg.get_item_user_data(window)
+        dpg.delete_item(window)
+        dpg.delete_item(texture)
+
+
+def export_ics_callback():
+    try:
+        settings, problems = collect_settings()
+        folder = settings.output_folder()
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"calendar_{settings.year}.ics"
+        count = export_ics(path, settings)
+    except Exception as error:
+        set_status(f"Export error: {error}", ERROR_COLOR)
+        return
+    if problems:
+        set_status(f"Wrote {count} events to {path}\nIgnored invalid entries - {'; '.join(problems)}", WARNING_COLOR)
+    else:
+        set_status(f"Wrote {count} events to {path}")
+
+
+def import_ics_callback(sender, app_data):
+    try:
+        # selections holds the files that were clicked; file_path_name a typed one
+        path = next(iter(app_data["selections"].values()), app_data["file_path_name"])
+        imported, skipped = import_birthdays(path)
+        existing = collect_settings()[0].birthdays
+    except Exception as error:
+        set_status(f"Import error: {error}", ERROR_COLOR)
+        return
+    new = [birthday for birthday in imported if birthday not in existing]
+    for birthday in new:
+        add_birthday_row(birthday)
+    if new:
+        dpg.set_value("show_birthdays", True)
+    set_status(f"Added {len(new)} birthdays, skipped {len(imported) - len(new)} already present "
+               f"and {skipped} other events")
+
+
+def folder_chosen(sender, app_data, target):
+    dpg.set_value(target, app_data["file_path_name"])
+
+
+# --- Parts of the window that change
+
+def toggle_holiday(sender, app_data, user_data):
+    """Remembers whether the holidays on a day (user_data: names) are included."""
+    if app_data:
+        disabled_holidays.difference_update(user_data)
+    else:
+        disabled_holidays.update(user_data)
+
+
+def refresh_holiday_checkboxes():
+    """Rebuilds the holiday checkboxes for the selected year."""
+    for month, days in holidays_for_year(dpg.get_value("year")).items():
+        group = f"holidays_month_{month}"
+        dpg.delete_item(group, children_only=True)
+        for day, names in days.items():
+            dpg.add_checkbox(label=f"{day} - {' / '.join(names)}", parent=group,
+                             default_value=not disabled_holidays.issuperset(names),
+                             callback=toggle_holiday, user_data=names)
+
+
+def add_birthday_row(birthday):
+    row = dpg.generate_uuid()
+    prefix = f"birthday_{row}_"
+    with dpg.table_row(parent="birthday_table", tag=row):
+        dpg.add_input_int(tag=prefix + "day", default_value=birthday.day, width=-1, step=0,
+                          min_value=1, max_value=31, min_clamped=True, max_clamped=True)
+        dpg.add_combo(MONTH_NAMES, tag=prefix + "month", default_value=MONTH_NAMES[birthday.month - 1], width=-1)
+        dpg.add_input_text(tag=prefix + "name", default_value=birthday.name, width=-1)
+        dpg.add_input_text(tag=prefix + "year", default_value=str(birthday.year or ""), width=-1, decimal=True)
+        dpg.add_button(label="Delete", width=-1, callback=delete_birthday_row, user_data=row)
+    birthday_rows.append(row)
+
+
+def delete_birthday_row(sender, app_data, row):
+    birthday_rows.remove(row)
+    dpg.delete_item(row)
+
+
+def switch_section(sender, app_data, section):
+    for name in SECTIONS:
+        dpg.configure_item(f"{name}_section", show=name == section)
+
+
+# --- Building the window
+
+def section_title(text):
+    dpg.add_spacer(height=10)
+    dpg.add_text(text, color=TITLE_COLOR)
+    dpg.add_separator()
+    dpg.add_spacer(height=10)
+
+
+def labeled(label, add_widget, *args, **kwargs):
+    """Adds a widget with its label at the left, aligned with the others in the section."""
+    with dpg.group(horizontal=True, xoffset=200):
+        dpg.add_text(label)
+        with dpg.group(horizontal=True):
+            add_widget(*args, **kwargs)
+    dpg.add_spacer(height=10)
+
+
+def add_color(label, name, settings):
+    labeled(label, dpg.add_color_edit, tag=name, default_value=(*getattr(settings, name), 255), width=200,
+            no_alpha=True, input_mode=dpg.mvColorEdit_input_rgb)
+
+
+def add_choice(label, name, settings):
+    labels = CHOICE_FIELDS[name]
+    labeled(label, dpg.add_combo, list(labels.values()), tag=name, default_value=labels[getattr(settings, name)],
+            width=330)
+
+
+def add_folder(label, name, settings, hint):
+    def widgets():
+        dpg.add_input_text(tag=name, default_value=getattr(settings, name), hint=hint, width=330)
+        dpg.add_button(label="Browse", callback=lambda: dpg.show_item(f"{name}_dialog"))
+    labeled(label, widgets)
+    dpg.add_file_dialog(directory_selector=True, show=False, tag=f"{name}_dialog", callback=folder_chosen,
+                        user_data=name, width=700, height=450, default_path=str(Path.home()))
+
+
+def build_basic(settings):
+    section_title("Basic Settings")
+    labeled("Year:", dpg.add_input_int, tag="year", default_value=settings.year, width=130,
+            min_value=MIN_YEAR, max_value=MAX_YEAR, min_clamped=True, max_clamped=True,
+            callback=refresh_holiday_checkboxes)
+    add_choice("Format:", "format", settings)
+    add_choice("Office cards layout:", "office_layout", settings)
+    add_choice("Calendar language:", "language", settings)
+    add_folder("Save in folder:", "output_dir", settings, "application folder")
+    add_folder("Photos folder:", "photo_dir", settings, "optional, for 1 month/page")
+    dpg.add_text("Photos are used in name order, one for each month.", color=HINT_COLOR)
+    dpg.add_spacer(height=15)
+    dpg.add_button(label="Export holidays and birthdays (.ics)", width=330, height=30, callback=export_ics_callback)
+
+
+def build_fonts(settings):
+    section_title("Font Settings")
+    families = font_families()
+    family = settings.font_family if settings.font_family in families else "Helvetica"
+    labeled("Font family:", dpg.add_combo, families, tag="font_family", default_value=family, width=200)
+    labeled("Font style:", dpg.add_combo, FONT_STYLES, tag="font_style", default_value=settings.font_style, width=200)
+    labeled("Month name size:", dpg.add_slider_int, tag="month_font_size", default_value=settings.month_font_size,
+            min_value=8, max_value=20, width=300)
+    labeled("Day numbers size:", dpg.add_slider_int, tag="day_font_size", default_value=settings.day_font_size,
+            min_value=6, max_value=16, width=300)
+
+
+def build_colors(settings):
+    section_title("Color Settings")
+    add_color("Background:", "bg_color", settings)
+    add_color("Normal days text:", "normal_text_color", settings)
+    add_color("Weekend background:", "weekend_bg_color", settings)
+    add_color("Holiday background:", "holiday_bg_color", settings)
+    add_color("Week number text:", "week_num_text_color", settings)
+    add_color("Week number background:", "week_num_bg_color", settings)
+
+
+def add_option(label, name, settings):
+    dpg.add_checkbox(label=label, tag=name, default_value=getattr(settings, name))
+    dpg.add_spacer(height=10)
+
+
+def build_features(settings):
+    section_title("Features")
+    add_option("Show week numbers", "show_week_numbers", settings)
+    add_option("Highlight holidays with color", "highlight_holidays", settings)
+    add_option("Mark equinoxes & solstices", "show_equinoxes", settings)
+    add_color("    Circle color:", "equinox_circle_color", settings)
+    add_option("Show moon phases", "show_moon_phases", settings)
+    add_color("    Symbol color:", "moon_phase_color", settings)
+    labeled("    Symbol size:", dpg.add_slider_int, tag="moon_phase_size", default_value=settings.moon_phase_size,
+            min_value=6, max_value=14, width=300)
+
+
+def build_holidays(settings):
+    section_title("Legal Holidays (check to include)")
+    with dpg.group(horizontal=True):
+        for first_month in (1, 5, 9):
+            with dpg.child_window(width=240, height=500):
+                for month in range(first_month, first_month + 4):
+                    dpg.add_text(f"{MONTH_NAMES[month - 1]}:", color=MONTH_COLOR)
+                    dpg.add_group(tag=f"holidays_month_{month}")
+                    dpg.add_text("  Custom days (e.g., 10,15):", color=HINT_COLOR)
+                    dpg.add_input_text(tag=f"custom_{month}", width=200,
+                                       default_value=", ".join(map(str, settings.custom_holidays.get(month, []))))
+                    dpg.add_spacer(height=5)
+
+
+def build_birthdays(settings):
+    section_title("Birthdays")
+    add_option("Show birthdays", "show_birthdays", settings)
+    add_option("Write names on the calendar", "show_birthday_legend", settings)
+    add_option("Show the age reached, when the birth year is known", "show_ages", settings)
+    add_color("Marker color:", "birthday_square_color", settings)
+    with dpg.group(horizontal=True):
+        dpg.add_button(label="Add birthday", width=150, callback=lambda: add_birthday_row(Birthday(1, 1)))
+        dpg.add_button(label="Import from .ics", width=150, callback=lambda: dpg.show_item("import_dialog"))
+    dpg.add_spacer(height=5)
+    with dpg.table(tag="birthday_table", height=290, scrollY=True, freeze_rows=1, borders_innerH=True,
+                   policy=dpg.mvTable_SizingStretchProp):
+        for label, weight in (("Day", 1), ("Month", 2), ("Name", 5), ("Birth year", 1.5), ("", 1.2)):
+            dpg.add_table_column(label=label, init_width_or_weight=weight)
+    for birthday in sorted(settings.birthdays, key=lambda b: (b.month, b.day)):
+        add_birthday_row(birthday)
+    with dpg.file_dialog(tag="import_dialog", show=False, callback=import_ics_callback, width=700, height=450,
+                         default_path=str(Path.home())):
+        dpg.add_file_extension(".ics")
+
+
+def load_ui_font():
+    path = ui_font_path()
+    if path:
+        with dpg.font_registry():
+            with dpg.font(path, 16) as font:
+                dpg.add_font_range_hint(dpg.mvFontRangeHint_Default)
+                dpg.add_font_range(0x0100, 0x024F)  # Letters such as ă, ș and ț
+        dpg.bind_font(font)
+
+
+def load_icons():
+    """Returns {section: texture} for the icons that are available."""
+    textures = {}
+    for name in SECTIONS:
+        image = dpg.load_image(str(APP_DIR / "icons" / f"{name}.png"))
+        if image:
+            width, height, _, data = image
             with dpg.texture_registry():
-                icon_textures[icon_name] = dpg.add_static_texture(width, height, data, tag=f"{icon_name}_texture")
-    
-    # Bind the font if it was loaded
-    if default_font:
-        dpg.bind_font(default_font)
-    
-    with dpg.window(label="Calendar Generator", tag="primary_window", width=1000, height=750, no_close=True):
-        # Top bar with title and buttons
+                textures[name] = dpg.add_static_texture(width, height, data)
+    return textures
+
+
+def build_window(settings):
+    icons = load_icons()
+    with dpg.window(tag="primary_window"):
         with dpg.group(horizontal=True):
-            dpg.add_text("PDF Calendar Generator", color=(100, 200, 255))
-            dpg.add_spacer(width=250)
-            dpg.add_button(label="Preview Calendar", callback=preview_calendar_callback, width=200, height=35)
-            dpg.add_spacer(width=10)
-            dpg.add_button(label="Generate Calendar", callback=generate_calendar_callback, width=200, height=35)
-        
+            dpg.add_text("PDF Calendar Generator", color=TITLE_COLOR)
+            dpg.add_spacer(width=150)
+            dpg.add_button(label="Preview Calendar", callback=preview_callback, width=200, height=35)
+            dpg.add_button(label="Generate Calendar", callback=generate_callback, width=200, height=35)
+            dpg.add_button(label="Open PDF", tag="open_pdf_button", callback=open_pdf_callback, width=120, height=35,
+                           show=False)
         dpg.add_separator()
-        dpg.add_spacer(height=10)
-        
-        # Status text
-        dpg.add_text("", tag="status_text", color=(255, 255, 255))
-        dpg.add_spacer(height=5)
-        
-        # Main layout: sidebar on left, content on right
+        with dpg.child_window(height=50, border=False):
+            dpg.add_text("", tag="status_text", wrap=960)
+
         with dpg.group(horizontal=True):
-            # Left sidebar with navigation buttons
             with dpg.child_window(width=180, height=600):
-                dpg.add_text("Settings", color=(100, 200, 255))
+                dpg.add_text("Settings", color=TITLE_COLOR)
                 dpg.add_separator()
                 dpg.add_spacer(height=10)
-                
-                # Create buttons with icons if available
-                for icon_name, label, section in [
-                    ("basic", "Basic", "basic_section"),
-                    ("fonts", "Fonts", "fonts_section"),
-                    ("colors", "Colors", "colors_section"),
-                    ("features", "Features", "features_section"),
-                    ("holidays", "Holidays", "holidays_section"),
-                    ("birthdays", "Birthdays", "birthdays_section")
-                ]:
-                    if icon_name in icon_textures:
-                        with dpg.group(horizontal=True):
-                            dpg.add_image(f"{icon_name}_texture", width=32, height=32)
-                            dpg.add_button(label=label, width=120, height=32, callback=switch_section, user_data=section)
-                    else:
-                        dpg.add_button(label=label, width=160, height=40, callback=switch_section, user_data=section)
+                for name in SECTIONS:
+                    with dpg.group(horizontal=True):
+                        if name in icons:
+                            dpg.add_image(icons[name], width=32, height=32)
+                        dpg.add_button(label=name.capitalize(), width=120, height=32,
+                                       callback=switch_section, user_data=name)
                     dpg.add_spacer(height=5)
-            
-            # Right content area
             with dpg.child_window(width=790, height=600):
-                # Basic Settings Section
-                with dpg.group(tag="basic_section"):
-                    dpg.add_spacer(height=10)
-                    dpg.add_text("Basic Settings", color=(100, 200, 255))
-                    dpg.add_separator()
-                    dpg.add_spacer(height=10)
-                    
-                    with dpg.group(horizontal=True):
-                        dpg.add_text("Year:")
-                        dpg.add_spacer(width=90)
-                        dpg.add_input_int(tag="year_input", default_value=current_year, width=100, min_value=1900, max_value=2100, min_clamped=True, max_clamped=True)
-                    
-                    dpg.add_spacer(height=15)
-                    
-                    with dpg.group(horizontal=True):
-                        dpg.add_text("Format:")
-                        dpg.add_spacer(width=72)
-                        dpg.add_combo(["4 months/page (A4)", "12 months/page (A4 landscape)", "Both"], 
-                                     default_value="Both", tag="format_combo", width=300)
-                
-                # Font Settings Section
-                with dpg.group(tag="fonts_section", show=False):
-                    dpg.add_spacer(height=10)
-                    dpg.add_text("Font Settings", color=(100, 200, 255))
-                    dpg.add_separator()
-                    dpg.add_spacer(height=10)
-                    
-                    with dpg.group(horizontal=True):
-                        dpg.add_text("Font Family:")
-                        dpg.add_spacer(width=60)
-                        dpg.add_combo(["Helvetica", "Times-Roman", "Courier"], 
-                                     default_value="Helvetica", tag="font_family", width=200)
-                    
-                    dpg.add_spacer(height=15)
-                    
-                    with dpg.group(horizontal=True):
-                        dpg.add_text("Font Style:")
-                        dpg.add_spacer(width=68)
-                        dpg.add_combo(["Normal", "Bold", "Italic", "Bold-Italic"], 
-                                     default_value="Bold", tag="font_style", width=200)
-                    
-                    dpg.add_spacer(height=15)
-                    
-                    with dpg.group(horizontal=True):
-                        dpg.add_text("Month name size:")
-                        dpg.add_spacer(width=20)
-                        dpg.add_slider_int(tag="month_font_size", default_value=12, min_value=8, max_value=20, width=300)
-                    
-                    dpg.add_spacer(height=15)
-                    
-                    with dpg.group(horizontal=True):
-                        dpg.add_text("Day numbers size:")
-                        dpg.add_spacer(width=20)
-                        dpg.add_slider_int(tag="day_font_size", default_value=11, min_value=6, max_value=16, width=300)
-                
-                # Color Settings Section
-                with dpg.group(tag="colors_section", show=False):
-                    dpg.add_spacer(height=10)
-                    dpg.add_text("Color Settings", color=(100, 200, 255))
-                    dpg.add_separator()
-                    dpg.add_spacer(height=10)
-                    
-                    with dpg.group(horizontal=True):
-                        dpg.add_text("Background:")
-                        dpg.add_spacer(width=95)
-                        dpg.add_color_edit(tag="bg_color", default_value=(255, 255, 255, 255), width=150, no_alpha=True, input_mode=dpg.mvColorEdit_input_rgb)
-                    
-                    dpg.add_spacer(height=15)
-                    
-                    with dpg.group(horizontal=True):
-                        dpg.add_text("Normal days text:")
-                        dpg.add_spacer(width=55)
-                        dpg.add_color_edit(tag="normal_text_color", default_value=(0, 0, 0, 255), width=150, no_alpha=True, input_mode=dpg.mvColorEdit_input_rgb)
-                    
-                    dpg.add_spacer(height=15)
-                    
-                    with dpg.group(horizontal=True):
-                        dpg.add_text("Weekend background:")
-                        dpg.add_spacer(width=15)
-                        dpg.add_color_edit(tag="weekend_bg_color", default_value=(240, 240, 240, 255), width=150, no_alpha=True, input_mode=dpg.mvColorEdit_input_rgb)
-                    
-                    dpg.add_spacer(height=15)
-                    
-                    with dpg.group(horizontal=True):
-                        dpg.add_text("Holiday background:")
-                        dpg.add_spacer(width=25)
-                        dpg.add_color_edit(tag="holiday_bg_color", default_value=(255, 230, 230, 255), width=150, no_alpha=True, input_mode=dpg.mvColorEdit_input_rgb)
-                    
-                    dpg.add_spacer(height=15)
-                    
-                    with dpg.group(horizontal=True):
-                        dpg.add_text("Week number text:")
-                        dpg.add_spacer(width=35)
-                        dpg.add_color_edit(tag="week_num_text_color", default_value=(128, 128, 128, 255), width=150, no_alpha=True, input_mode=dpg.mvColorEdit_input_rgb)
-                    
-                    dpg.add_spacer(height=15)
-                    
-                    with dpg.group(horizontal=True):
-                        dpg.add_text("Week number background:")
-                        dpg.add_spacer(width=5)
-                        dpg.add_color_edit(tag="week_num_bg_color", default_value=(255, 255, 255, 255), width=150, no_alpha=True, input_mode=dpg.mvColorEdit_input_rgb)
-                
-                # Features Section
-                with dpg.group(tag="features_section", show=False):
-                    dpg.add_spacer(height=10)
-                    dpg.add_text("Features", color=(100, 200, 255))
-                    dpg.add_separator()
-                    dpg.add_spacer(height=10)
-                    
-                    dpg.add_checkbox(label="Show week numbers", tag="show_week_numbers", default_value=True)
-                    dpg.add_spacer(height=15)
-                    
-                    dpg.add_checkbox(label="Highlight holidays with color", tag="highlight_holidays", default_value=True)
-                    dpg.add_spacer(height=15)
-                    
-                    dpg.add_checkbox(label="Mark equinoxes & solstices", tag="show_equinoxes", default_value=False)
-                    dpg.add_spacer(height=10)
-                    with dpg.group(horizontal=True):
-                        dpg.add_text("    Circle color:")
-                        dpg.add_spacer(width=55)
-                        dpg.add_color_edit(tag="equinox_circle_color", default_value=(0, 128, 255, 255), width=150, no_alpha=True, input_mode=dpg.mvColorEdit_input_rgb)
-                    
-                    dpg.add_spacer(height=15)
-                    
-                    dpg.add_checkbox(label="Show moon phases", tag="show_moon_phases", default_value=False)
-                    dpg.add_spacer(height=10)
-                    with dpg.group(horizontal=True):
-                        dpg.add_text("    Symbol color:")
-                        dpg.add_spacer(width=50)
-                        dpg.add_color_edit(tag="moon_phase_color", default_value=(76, 76, 153, 255), width=150, no_alpha=True, input_mode=dpg.mvColorEdit_input_rgb)
-                    dpg.add_spacer(height=10)
-                    with dpg.group(horizontal=True):
-                        dpg.add_text("    Symbol size:")
-                        dpg.add_spacer(width=60)
-                        dpg.add_slider_int(tag="moon_phase_size", default_value=10, min_value=6, max_value=14, width=300)
-                
-                
-                # Holidays Section
-                with dpg.group(tag="holidays_section", show=False):
-                    dpg.add_spacer(height=10)
-                    dpg.add_text("Legal Holidays (check to include)", color=(100, 200, 255))
-                    dpg.add_separator()
-                    dpg.add_spacer(height=10)
-                    
-                    # Holidays selection in columns
-                    with dpg.group(horizontal=True):
-                        # Column 1 (Jan-Apr)
-                        with dpg.child_window(width=240, height=500):
-                            month_names_en = ["", "January", "February", "March", "April", "May", "June",
-                                            "July", "August", "September", "October", "November", "December"]
-                            for month in range(1, 5):
-                                dpg.add_text(f"{month_names_en[month]}:", color=(150, 150, 255))
-                                for day in default_holidays.get(month, []):
-                                    dpg.add_checkbox(label=f"  Day {day}", tag=f"holiday_{month}_{day}", default_value=True)
-                                dpg.add_text("  Custom days (e.g., 10,15):", color=(180, 180, 180))
-                                dpg.add_input_text(tag=f"custom_{month}", width=200)
-                                dpg.add_spacer(height=5)
-                        
-                        # Column 2 (May-Aug)
-                        with dpg.child_window(width=240, height=500):
-                            for month in range(5, 9):
-                                dpg.add_text(f"{month_names_en[month]}:", color=(150, 150, 255))
-                                for day in default_holidays.get(month, []):
-                                    dpg.add_checkbox(label=f"  Day {day}", tag=f"holiday_{month}_{day}", default_value=True)
-                                dpg.add_text("  Custom days (e.g., 10,15):", color=(180, 180, 180))
-                                dpg.add_input_text(tag=f"custom_{month}", width=200)
-                                dpg.add_spacer(height=5)
-                        
-                        # Column 3 (Sep-Dec)
-                        with dpg.child_window(width=240, height=500):
-                            for month in range(9, 13):
-                                dpg.add_text(f"{month_names_en[month]}:", color=(150, 150, 255))
-                                for day in default_holidays.get(month, []):
-                                    dpg.add_checkbox(label=f"  Day {day}", tag=f"holiday_{month}_{day}", default_value=True)
-                                dpg.add_text("  Custom days (e.g., 10,15):", color=(180, 180, 180))
-                                dpg.add_input_text(tag=f"custom_{month}", width=200)
-                                dpg.add_spacer(height=5)
-                
-                # Birthdays Section
-                with dpg.group(tag="birthdays_section", show=False):
-                    dpg.add_spacer(height=10)
-                    dpg.add_text("Birthdays", color=(100, 200, 255))
-                    dpg.add_separator()
-                    dpg.add_spacer(height=10)
-                    
-                    dpg.add_checkbox(label="Show birthdays", tag="show_birthdays", default_value=False)
-                    dpg.add_spacer(height=10)
-                    
-                    with dpg.group(horizontal=True):
-                        dpg.add_text("Square color:")
-                        dpg.add_spacer(width=20)
-                        dpg.add_color_edit(tag="birthday_square_color", default_value=(255, 191, 204, 255), width=150, no_alpha=True, input_mode=dpg.mvColorEdit_input_rgb)
-                    
-                    dpg.add_spacer(height=15)
-                    dpg.add_text("Enter birthday days for each month (comma-separated):", color=(180, 180, 180))
-                    dpg.add_spacer(height=10)
-                    
-                    # Birthday input in columns
-                    with dpg.group(horizontal=True):
-                        # Column 1 (Jan-Apr)
-                        with dpg.child_window(width=240, height=450):
-                            month_names_en = ["", "January", "February", "March", "April", "May", "June",
-                                            "July", "August", "September", "October", "November", "December"]
-                            for month in range(1, 5):
-                                dpg.add_text(f"{month_names_en[month]}:", color=(150, 150, 255))
-                                dpg.add_input_text(tag=f"birthdays_{month}", hint="e.g., 5,12,25", width=200)
-                                dpg.add_spacer(height=10)
-                        
-                        # Column 2 (May-Aug)
-                        with dpg.child_window(width=240, height=450):
-                            for month in range(5, 9):
-                                dpg.add_text(f"{month_names_en[month]}:", color=(150, 150, 255))
-                                dpg.add_input_text(tag=f"birthdays_{month}", hint="e.g., 5,12,25", width=200)
-                                dpg.add_spacer(height=10)
-                        
-                        # Column 3 (Sep-Dec)
-                        with dpg.child_window(width=240, height=450):
-                            for month in range(9, 13):
-                                dpg.add_text(f"{month_names_en[month]}:", color=(150, 150, 255))
-                                dpg.add_input_text(tag=f"birthdays_{month}", hint="e.g., 5,12,25", width=200)
-                                dpg.add_spacer(height=10)
-    
+                builders = (build_basic, build_fonts, build_colors, build_features, build_holidays, build_birthdays)
+                for name, build in zip(SECTIONS, builders):
+                    with dpg.group(tag=f"{name}_section", show=name == "basic"):
+                        build(settings)
+
+
+def main():
+    settings, warning = load_settings()
+    disabled_holidays.update(settings.disabled_holidays)
+    dpg.create_context()
+    dpg.create_viewport(title="Calendar Generator", width=1000, height=750)
+    load_ui_font()
+    build_window(settings)
+    refresh_holiday_checkboxes()
+    if warning:
+        set_status(warning, WARNING_COLOR)
     dpg.setup_dearpygui()
     dpg.show_viewport()
     dpg.set_primary_window("primary_window", True)
     dpg.start_dearpygui()
+    try:
+        save_settings(collect_settings()[0])
+    except OSError as error:
+        print(f"Settings were not saved: {error}", file=sys.stderr)
     dpg.destroy_context()
 
+
 if __name__ == "__main__":
-    create_gui()
+    main()

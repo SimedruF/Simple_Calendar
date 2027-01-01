@@ -1,0 +1,7 @@
+__pycache__/
+.venv/
+
+# Generated calendars
+/*.pdf
+/*.ics
+/conky_calendar.png

@@ -4,146 +4,75 @@ A customizable calendar generator for creating PDF calendars with full control o
 
 ## Features
 
-- **Two PDF formats**: 4 months per page (A4 portrait) and 12 months per page (A4 landscape)
-- **Font customization**: Choose from Helvetica, Times-Roman, or Courier with Normal, Bold, Italic, or Bold-Italic styles
-- **Separate font sizes**: Configure month name size and day number size independently
-- **Color customization**:
-  - Background color
-  - Text color
-  - Weekend background color
-  - Holiday background color
-  - Week number text color
-  - Week number background color
-  - Equinox/solstice circle color
-  - Moon phase symbol color
-  - Birthday square color
-- **Week numbers**: Optional display with customizable position and colors
-- **Holiday highlighting**: Toggle highlighting of Romanian legal holidays
-- **Astronomical events**: Optional marking of equinoxes and solstices with circles
-- **Moon phases**: Display new moon, first quarter, full moon, and last quarter with configurable symbols
-- **Birthdays**: Mark special dates with colored squares around the day numbers
-- **Cutting borders**: Dashed 10cm x 13cm borders for trimming printed calendars
+- **Three PDF formats**:
+  - Office cards: 10 x 13 cm cards with two months each and cutting borders, on A4. Print 4 months on half a page, 8 months on a full page, or two copies of 4 months.
+  - 12 months on one A4 landscape page
+  - 1 month per A4 page, with an optional photo, large day cells and lines for notes
+- **Any year from 1900 to 2100**: Romanian legal holidays (including Orthodox Easter and Pentecost), moon phases, equinoxes and solstices are computed, in Romanian local time
+- **Birthdays with names**, written on the calendar with the age reached if the birth year is known
+- **English or Romanian** calendars
+- **iCalendar files**: export holidays and birthdays, import birthdays
+- **Custom fonts, sizes and colors**
+- **Desktop calendar** that highlights today and updates by itself, as a window or with Conky
+- **Settings are remembered** between sessions
 
 ## Installation
 
-1. Create and activate a virtual environment:
 ```bash
 python3 -m venv .venv
-source .venv/bin/activate  # On Linux/Mac
-# or
-.venv\Scripts\activate.bat  # On Windows
+source .venv/bin/activate  # On Windows: .venv\Scripts\activate.bat
+pip install -r requirements.txt
 ```
 
-2. Install required packages:
-```bash
-pip install reportlab dearpygui pillow
-```
+The preview and the desktop calendars also need Poppler: `sudo apt install poppler-utils` on Debian and Ubuntu, `brew install poppler` on macOS. On Windows, download it and add its `bin` folder to `PATH`.
 
 ## Usage
 
-### Using the GUI Application (Recommended)
+### Application
 
-**Linux/Mac:**
-```bash
-./run_calendar.sh
-```
+Run `./run_calendar.sh`, or double-click `run_calendar.bat` on Windows.
 
-**Windows:**
-```
-Double-click run_calendar.bat
-```
+Choose the year, format and options, then press **Preview Calendar** or **Generate Calendar**. The files are named `calendar_<year>_office.pdf`, `calendar_<year>_full.pdf` and `calendar_<year>_monthly.pdf`, and are saved in the application folder unless you choose another one.
 
-Or manually:
-```bash
-python calendar_gui.py
-```
+Settings and birthdays are saved when you generate a calendar and when you close the window, in `~/.config/simple-calendar/settings.json` (`%APPDATA%\simple-calendar` on Windows). Set `SIMPLE_CALENDAR_CONFIG` to use another file.
 
-### Using the Command Line
+When importing an `.ics` file, only events that repeat yearly or are in a birthday category are added.
+
+### Command line
+
+Uses the saved settings, except for the options you give:
 
 ```bash
-python gen_calendar.py
+python gen_calendar.py --year 2027 --format full --language ro
+python gen_calendar.py --format office --layout eight --output-dir ~/Documents
+python gen_calendar.py --export-ics calendar.ics
+python gen_calendar.py --import-ics birthdays.ics
 ```
 
-## GUI Application
+### Desktop calendar
 
-The GUI application (`calendar_gui.py`) provides an intuitive interface with six main sections accessible via the sidebar:
+- `./run_desktop_calendar.sh` opens a window with the next six months.
+- `./setup_conky_calendar.sh` puts the calendar on the desktop background, using Conky (Linux). Run it again after moving the project.
 
-### Basic Settings
-- **Year**: Enter the year for the calendar
-- **Format**: Choose between "4 Months/Page" or "12 Months/Page"
-
-### Fonts
-- **Font Family**: Helvetica, Times-Roman, or Courier
-- **Font Style**: Normal, Bold, Italic, or Bold-Italic
-- **Month Font Size**: Size for month names (default: 14)
-- **Day Font Size**: Size for day numbers (default: 11)
-
-### Colors
-- **Background Color**: Calendar background
-- **Text Color**: Normal day numbers
-- **Weekend Background**: Saturday and Sunday background
-- **Holiday Background**: Highlighted holiday dates
-- **Week Number Text**: Week number color
-- **Week Number Background**: Week number background
-- **Equinox Circle Color**: Color for equinox/solstice markers
-- **Moon Phase Color**: Color for moon phase symbols
-
-### Features
-- **Show Week Numbers**: Toggle week number display
-- **Highlight Holidays**: Toggle holiday background coloring
-- **Mark Equinoxes & Solstices**: Show circular markers on astronomical events
-- **Show Moon Phases**: Display lunar phases (new, first quarter, full, last quarter)
-- **Moon Phase Size**: Adjust symbol size (6-14)
-
-### Holidays
-- **Default Holidays**: Checkboxes for Romanian legal holidays
-- **Custom Holidays**: Add comma-separated dates for each month (e.g., "5,12,25")
-
-### Birthdays
-- **Show Birthdays**: Toggle birthday marking
-- **Square Color**: Color for the birthday markers
-- **Birthday Dates**: Enter comma-separated dates for each month (e.g., "5,12,25")
-  - Birthdays are marked with colored squares around the day numbers
-  - Enter dates in the input field for each month separately
+Both use the language, holidays and birthdays saved by the application.
 
 ## Customization
 
-### Romanian Legal Holidays
+To use the holidays of another country, edit `FIXED_HOLIDAYS` and `EASTER_HOLIDAYS` in `calendar_data.py`, and their translations in `ROMANIAN_HOLIDAY_NAMES`.
 
-The default holidays are configured for Romania. To customize for other countries, edit the `default_holidays` dictionary in `calendar_gui.py`:
+## Code
 
-```python
-default_holidays = {
-    1: [1, 2],  # January 1-2: New Year
-    4: [18, 19, 20, 21],  # Easter days (2026 dates)
-    5: [1],  # May 1: Labour Day
-    6: [1, 7, 8],  # Pentecost + National Day
-    8: [15],  # August 15: Assumption Day
-    11: [30],  # November 30: St. Andrew's Day
-    12: [1, 25, 26]  # December 1: National Day, 25-26: Christmas
-}
-```
+| File | Purpose |
+|---|---|
+| `calendar_data.py` | Holidays and astronomical events |
+| `calendar_settings.py` | Settings, birthdays, saving and loading |
+| `calendar_render.py` | Drawing the PDFs and the desktop image |
+| `calendar_fonts.py` | Fonts and text |
+| `calendar_ics.py` | iCalendar import and export |
+| `calendar_gui.py`, `gen_calendar.py` | Application window and command line |
+| `desktop_calendar.py`, `generate_conky_calendar.py` | Desktop calendars |
 
-### Astronomical Events
-
-Equinoxes and solstices for 2026 are pre-configured:
-- Spring Equinox: March 20
-- Summer Solstice: June 21
-- Autumn Equinox: September 23
-- Winter Solstice: December 21
-
-## Output
-
-Generated PDF files are saved in the same directory:
-- `calendar_4_months_2026.pdf` - Four months per page format
-- `calendar_full_year_2026.pdf` - Twelve months per page format
-
-## Requirements
-
-- Python 3.8+
-- reportlab - PDF generation
-- dearpygui - GUI framework
-- pillow - Icon generation
+Run the tests with `python -m unittest discover tests`.
 
 ## Icons
 
