@@ -178,26 +178,36 @@ def _from_json(data):
     return settings
 
 
-def load_settings(path=None):
+def load_json(path, parse, default):
     """
-    Load the saved settings. Returns (settings, warning or None).
+    Read a settings file with the given parser. Returns (settings, warning or None).
 
-    An unreadable file is kept as settings.json.bak instead of being overwritten.
+    An unreadable file is kept with a .bak ending instead of being overwritten.
     """
-    path = Path(path or settings_path())
+    path = Path(path)
     if not path.exists():
-        return CalendarSettings(), None
+        return default(), None
     try:
-        return _from_json(json.loads(path.read_text(encoding="utf-8"))), None
+        return parse(json.loads(path.read_text(encoding="utf-8"))), None
     except (ValueError, TypeError, AttributeError) as error:
         backup = path.with_name(path.name + ".bak")
         os.replace(path, backup)
-        return CalendarSettings(), f"Settings could not be read ({error}); defaults loaded, old file kept as {backup}"
+        return default(), f"Settings could not be read ({error}); defaults loaded, old file kept as {backup}"
 
 
-def save_settings(settings, path=None):
-    path = Path(path or settings_path())
+def save_json(path, settings):
+    """Write a settings object in one step, so that the file is never half-written."""
+    path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + ".tmp")
     temporary.write_text(json.dumps(asdict(settings), indent=2, ensure_ascii=False), encoding="utf-8")
     os.replace(temporary, path)
+
+
+def load_settings(path=None):
+    """Load the saved settings. Returns (settings, warning or None)."""
+    return load_json(path or settings_path(), _from_json, CalendarSettings)
+
+
+def save_settings(settings, path=None):
+    save_json(path or settings_path(), settings)

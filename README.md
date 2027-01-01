@@ -13,7 +13,8 @@ A customizable calendar generator for creating PDF calendars with full control o
 - **English or Romanian** calendars
 - **iCalendar files**: export holidays and birthdays, import birthdays
 - **Custom fonts, sizes and colors**
-- **Desktop calendar** that highlights today and updates by itself, as a window or with Conky
+- **Transparent desktop calendar** that can be moved, marked and configured
+- **Other desktop calendars**: a plain window, or Conky
 - **Settings are remembered** between sessions
 
 ## Installation
@@ -49,7 +50,18 @@ python gen_calendar.py --export-ics calendar.ics
 python gen_calendar.py --import-ics birthdays.ics
 ```
 
-### Desktop calendar
+### Transparent desktop calendar
+
+Run `./run_overlay_calendar.sh`, or double-click `run_overlay_calendar.bat` on Windows. The wallpaper shows through it.
+
+- **Move it** by dragging. *Lock position* in the menu prevents moving it by mistake.
+- **Mark a day** by clicking it: circle, square, filled, underline or dot, in any color, with a note, once or every year. Notes, holidays and birthdays show when the mouse is over a day.
+- **See other months** with the mouse wheel.
+- **Configure it** from the right-click menu: months, place of the current month in the list, columns, size, font, colors, opacity, language, position under or above windows, and starting at login (Linux).
+
+Holidays and birthdays come from the application. The look and the marked days are saved in `overlay.json`, next to `settings.json`.
+
+### Other desktop calendars
 
 - `./run_desktop_calendar.sh` opens a window with the next six months.
 - `./setup_conky_calendar.sh` puts the calendar on the desktop background, using Conky (Linux). Run it again after moving the project.
@@ -70,6 +82,7 @@ To use the holidays of another country, edit `FIXED_HOLIDAYS` and `EASTER_HOLIDA
 | `calendar_fonts.py` | Fonts and text |
 | `calendar_ics.py` | iCalendar import and export |
 | `calendar_gui.py`, `gen_calendar.py` | Application window and command line |
+| `overlay_calendar.py`, `overlay_settings.py` | Transparent desktop calendar |
 | `desktop_calendar.py`, `generate_conky_calendar.py` | Desktop calendars |
 
 Run the tests with `python -m unittest discover tests`.
