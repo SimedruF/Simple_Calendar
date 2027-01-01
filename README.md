@@ -127,6 +127,10 @@ To regenerate icons, run:
 python create_icons.py
 ```
 
+## Credits
+
+Developed by SimedruF, with the help of AI tools.
+
 ## License
 
 Open source - free to use and modify.
